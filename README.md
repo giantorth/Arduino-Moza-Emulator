@@ -3,6 +3,8 @@
 ## Table of Contents
 - [Overview](#overview)
 - [Code Structure](#code-structure)
+- [Building and Modes](#building-and-modes)
+  - [Experimental: CS Pro mode](#experimental-cs-pro-mode)
 - [I2C Communication Details](#i2c-communication-details)
   - [Initialization & Setup](#initialization--setup)
   - [Communication States and Payloads](#communication-states-and-payloads)
@@ -67,6 +69,37 @@
   - Initializes I2C communication using a defined slave address (`SLAVE_ADDRESS`).
   - Registers I2C event handlers (`requestEvent` and `receiveEvent`).
   - Initializes the keypad and continuously processes keypad events.
+
+## Building and Modes
+
+The PlatformIO project lives in `code/`. Each mode is its own environment:
+
+| Command (run in `code/`) | What it does |
+|--------------------------|--------------|
+| `pio run -e es -t upload` | ES wheel emulation (the original firmware, I2C address `0x09`) |
+| `pio run -e cspro -t upload` | **Experimental** CS Pro responder and I2C bus logger |
+| `pio test -e native` | Host tests for the MOZA frame layer and the CS Pro responder |
+
+### Experimental: CS Pro mode
+
+The ES wheel runs older firmware that speaks a simple I2C protocol: the base selects a button bank with `DB` and reads it back with `DD` and `DE`. Identity queries for an ES are answered at device `0x18` with the base's own UID and firmware string. A CS Pro runs newer firmware that answers the MOZA serial protocol itself as device `0x17`, and the base uses a separate wheel driver for it. How a CS Pro talks to the base across the quick release has not been captured yet, so this mode is a probe as much as an emulator:
+
+- It acts as an I2C slave at `0x20` by default. On the ES captures the base pings `0x20` regularly and nothing answers.
+- Everything the base writes goes into a MOZA frame parser (`7E N group device payload checksum`). Frames for `0x17` get the same replies a real CS Pro gives: identity (model `W17`), heartbeat, setting reads and write acks. The replies come from CS Pro serial captures. Display traffic is ignored, as on a screenless wheel.
+- Replies wait in a queue until the base reads them. With nothing queued, a read returns the idle byte (`0x00`).
+- **Buttons are not reported.** Their format on the quick release is unknown.
+- The UID and serial number are fake.
+
+To test it, wire the Micro to the quick release the same way as for ES mode, plug it into a PC over USB, and open a serial monitor (`pio device monitor`). Every I2C transaction is logged, along with each parsed frame and whether it was answered, plus a status line every 10 s. Commands, one per line:
+
+| Command | Effect |
+|---------|--------|
+| `a <hex>` | Change the I2C slave address, e.g. `a 21` |
+| `i <hex>` | Byte returned when a read finds no queued reply |
+| `r 0` / `r 1` | Log only / answer frames |
+| `s` | Print status counters |
+
+In this mode the Micro does not answer `0x09`, so the base will not see an ES wheel. If Pit House detects the fake wheel and offers a firmware update for it, decline.
 
 ## I2C Communication Details
 
